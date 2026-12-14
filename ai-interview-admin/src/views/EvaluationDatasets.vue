@@ -86,7 +86,7 @@
           <div>
             <h3 style="margin-bottom:6px">大模型微调准备层</h3>
             <p class="helper-text">
-              这里不宣称已完成底层模型训练，而是把授权、人工复核后的样本整理为后续 SFT/LoRA 可使用的 JSONL 结构，并可导出答辩用微调准备报告。
+              这里不宣称已完成底层模型训练，而是把授权、人工复核后的样本整理为后续 SFT/LoRA 可使用的 JSONL 结构，并可导出微调准备报告。
             </p>
           </div>
           <span class="fine-tuning-badge">schema {{ preview.fine_tuning?.schema_version || '-' }}</span>
@@ -123,50 +123,8 @@
           </div>
         </div>
         <p class="report-tip">
-          准备报告会汇总数据来源、准入规则、去标识化策略、样本分层、可训练任务和风险边界，适合放入答辩资料包。
+          准备报告会汇总数据来源、准入规则、去标识化策略、样本分层、可训练任务和风险边界，供训练前评审使用。
         </p>
-      </div>
-
-      <div class="card competition-preview-card" style="margin-bottom:16px">
-        <div class="dataset-head" style="margin-bottom:12px">
-          <div>
-            <h3 style="margin-bottom:6px">比赛 Preview 展示层</h3>
-            <p class="helper-text">
-              这里展示 Career-AgentOS 沙盘样本和 SFT Preview。它只用于答辩演示与链路验证，不混入真实训练样本导出，也不代表已完成 OpenAI SFT。
-            </p>
-            <p v-if="competitionErrorMessage" class="error-text" style="margin-top:8px">
-              比赛 Preview 加载失败：{{ competitionErrorMessage }}
-            </p>
-          </div>
-          <span class="fine-tuning-badge">preview only</span>
-        </div>
-        <div class="rule-summary">
-          <div>
-            <div class="info-label">三岗位沙盘</div>
-            <ul class="simple-list">
-              <li v-for="item in competitionCases" :key="item.case_id">
-                {{ item.target_role }}：{{ item.sample_origin }} / for_training=false
-              </li>
-              <li v-if="!competitionCases.length">暂无本地 demo_cases，后端将使用内置演示兜底。</li>
-            </ul>
-          </div>
-          <div>
-            <div class="info-label">SFT Preview</div>
-            <ul class="simple-list">
-              <li>演示样本：{{ competitionSftSummary.counts?.demo_constructed || 0 }}</li>
-              <li>真实授权样本：{{ competitionSftSummary.counts?.real_authorized || 0 }}</li>
-              <li>训练预览记录：{{ competitionSftSummary.counts?.train_preview_records || 0 }}</li>
-              <li>可真实训练：{{ competitionSftSummary.ready_for_real_training ? '是' : '否' }}</li>
-            </ul>
-          </div>
-          <div>
-            <div class="info-label">任务类型</div>
-            <div class="field-chips">
-              <span v-for="item in competitionSftSummary.tasks || []" :key="item" class="id-chip">{{ item }}</span>
-              <span v-if="!(competitionSftSummary.tasks || []).length" class="id-chip">preview/demo</span>
-            </div>
-          </div>
-        </div>
       </div>
 
       <div v-if="!hasCompletedSamples" class="card state-card" style="margin-bottom:16px">
@@ -214,7 +172,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 
-import { competitionApi, interviewApi } from '../api'
+import { interviewApi } from '../api'
 import { useAuthStore } from '../stores/auth'
 
 const authStore = useAuthStore()
@@ -223,9 +181,6 @@ const exportLoading = ref(false)
 const fineTuningExportLoading = ref(false)
 const reportExportLoading = ref(false)
 const preview = ref(null)
-const competitionCases = ref([])
-const competitionSftPreview = ref({})
-const competitionErrorMessage = ref('')
 const errorMessage = ref('')
 const noticeMessage = ref('')
 const noticeType = ref('success')
@@ -233,7 +188,6 @@ const noticeType = ref('success')
 const hasCompletedSamples = computed(() => Number(preview.value?.stats?.completed_samples || 0) > 0)
 const fineTuningStats = computed(() => preview.value?.fine_tuning?.stats || {})
 const hasFineTuningSamples = computed(() => Number(fineTuningStats.value.sft_ready_samples || 0) > 0)
-const competitionSftSummary = computed(() => competitionSftPreview.value?.summary || {})
 
 const formatTime = (value) => {
   if (!value) return '-'
@@ -278,19 +232,6 @@ const downloadBundle = async () => {
     noticeMessage.value = error.message || '导出评测集失败'
   } finally {
     exportLoading.value = false
-  }
-}
-
-const loadCompetitionPreview = async () => {
-  competitionErrorMessage.value = ''
-  try {
-    const caseResult = await competitionApi.demoCases()
-    competitionCases.value = caseResult.items || []
-    competitionSftPreview.value = await competitionApi.sftPreview()
-  } catch (error) {
-    competitionCases.value = []
-    competitionSftPreview.value = {}
-    competitionErrorMessage.value = error.message || '后端 Competition Preview 接口不可用'
   }
 }
 
@@ -345,7 +286,7 @@ const downloadFineTuningReport = async () => {
 }
 
 onMounted(async () => {
-  await Promise.all([loadPreview(), loadCompetitionPreview()])
+  await loadPreview()
 })
 </script>
 
@@ -497,9 +438,6 @@ onMounted(async () => {
   color: #374151;
   font-size: 13px;
   line-height: 1.7;
-}
-.competition-preview-card {
-  border-left: 4px solid #0f766e;
 }
 .btn-primary,
 .btn-secondary {

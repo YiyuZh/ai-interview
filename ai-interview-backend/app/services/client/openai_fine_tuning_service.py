@@ -20,11 +20,10 @@ DEFAULT_MIN_EVAL_SAMPLES = 5
 REAL_SAMPLE_QUALITY_KEYS = ("is_high_quality", "followup_worthy", "report_actionable")
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_CONSTRUCTED_SAMPLES_PATH = (
     BACKEND_ROOT / "app" / "data" / "fine_tuning" / "constructed_followup_seed_samples.json"
 )
-DEFAULT_OUTPUT_ROOT = REPO_ROOT / "docs" / "competition" / "openai_fine_tuning_runs"
+DEFAULT_OUTPUT_ROOT = BACKEND_ROOT / "logs" / "openai_fine_tuning_runs"
 
 SYSTEM_PROMPT = (
     "你是职启智评就业能力诊断平台的面试追问模型。必须围绕岗位画像、简历证据状态和能力缺口追问；"
@@ -89,7 +88,7 @@ def _current_git_commit() -> str:
     try:
         result = subprocess.run(
             ["git", "rev-parse", "HEAD"],
-            cwd=REPO_ROOT,
+            cwd=BACKEND_ROOT,
             check=False,
             capture_output=True,
             text=True,
@@ -436,7 +435,7 @@ def build_openai_fine_tuning_dataset(
             "summary": "summary.json",
         },
         "rejected_samples": rejected,
-        "competition_claim_rule": (
+        "claim_rule": (
             "只有 create job 成功并在 OpenAI 返回 fine_tuned_model 后，答辩材料才可写“已完成一次 OpenAI SFT 微调实验”。"
         ),
     }
@@ -868,7 +867,7 @@ Schema：`{summary.get("schema_version")}`
 
 ## 竞赛口径
 
-{summary.get("competition_claim_rule")}
+{summary.get("claim_rule")}
 
 `train_openai.jsonl` 和 `validation_openai.jsonl` 仅包含 OpenAI chat fine-tuning 上传所需的 `messages`。
 本地 `sample_manifest.jsonl` 保存样本来源、岗位、授权状态和质量标签，不用于 assistant 目标输出。

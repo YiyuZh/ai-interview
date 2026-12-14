@@ -30,13 +30,9 @@ from app.services.client.learning_plan_service import LearningPlanService
 from app.services.client.resume_evaluation_snapshot import ensure_resume_evaluation_snapshot
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_REPORT_PATH = (
-    PROJECT_ROOT
-    / "docs"
-    / "competition"
-    / "core_feature_flow_reports"
-    / "stage133_core_feature_flow_latest.md"
+    BACKEND_ROOT / "logs" / "core_feature_flow_reports" / "core_feature_flow_latest.md"
 )
 
 
@@ -439,7 +435,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--output",
         default=str(DEFAULT_REPORT_PATH),
-        help="Markdown report path. Defaults to docs/competition/core_feature_flow_reports/.",
+        help="Markdown report path. Defaults to logs/core_feature_flow_reports/.",
     )
     parser.add_argument(
         "--print-only",

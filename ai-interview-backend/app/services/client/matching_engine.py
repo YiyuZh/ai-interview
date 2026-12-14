@@ -1,7 +1,7 @@
 """Lightweight resume-to-position matching metrics.
 
-The competition route needs measurable signals without introducing a heavy
-model stack before the demo is stable. This engine provides deterministic
+Matching needs measurable signals without a heavy model stack. This engine
+provides deterministic
 keyword, TF-IDF/cosine, and rule scores, and leaves room for embedding scores
 when an API-based vector layer is added later.
 """
@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from app.constants.competition import POSITION_PROFILES
+from app.constants.positions import POSITION_PROFILES
 from app.constants.learning_routes import AI_LEARNING_LOOP, match_learning_route_stage
 
 RouteStageResolver = Callable[[str, str, Optional[str]], Optional[Dict[str, Any]]]
@@ -510,7 +510,6 @@ class MatchingEngine:
             verification_keywords = keyword_breakdown["verification_needed"]
             matched_keywords = keyword_breakdown["matched"]
             matched_hints = cls._matched_keywords(evidence_text, evidence_hints)
-            keyword_ratio = keyword_breakdown["weighted_score"] / 100
             proof_ratio = (len(direct_keywords) + len(related_keywords) * 0.75) / max(len(keywords), 1)
             claimed_ratio = len(verification_keywords) / max(len(keywords), 1)
             hint_bonus = min(len(matched_hints) * 0.35, 0.8)

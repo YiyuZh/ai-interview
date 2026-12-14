@@ -1,6 +1,6 @@
 import pytest
 
-from app.constants.competition import POSITION_PROFILES
+from app.constants.positions import POSITION_PROFILES
 from app.constants.learning_routes import match_learning_route_stage
 from app.services.client.matching_engine import matching_engine
 

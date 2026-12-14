@@ -6,6 +6,11 @@ from types import SimpleNamespace
 import pytest
 
 
+def consenting_user(user_id):
+    from app.constants.privacy import PRIVACY_POLICY_VERSION
+    return SimpleNamespace(id=user_id, privacy_agreed_at='2026-12-03T00:00:00', privacy_policy_version=PRIVACY_POLICY_VERSION)
+
+
 def module_under_test():
     assert importlib.util.find_spec('app.api.client.v1.feedback'), 'Private feedback API has not been implemented'
     from app.api.client.v1 import feedback
@@ -100,20 +105,22 @@ def test_feedback_http_auth_validation_and_reply_flow():
         try:
             async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as http:
                 assert (await http.get('/feedback')).status_code == 401
-                app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=17)
+                app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=17, privacy_agreed_at=None, privacy_policy_version=None)
+                assert (await http.get('/feedback')).status_code != 200
+                app.dependency_overrides[get_current_user] = lambda: consenting_user(17)
                 assert (await http.post('/feedback', json={'category':'issue','title':'  ','content':'test'})).status_code == 422
                 response = await http.post('/feedback', json={'category':'issue','title':'手机问题','content':'测试内容','user_id':99})
                 assert response.status_code == 200
                 feedback_id = response.json()['data']['id']
                 assert len((await http.get('/feedback')).json()['data']['items']) == 1
-                app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=18)
+                app.dependency_overrides[get_current_user] = lambda: consenting_user(18)
                 assert (await http.get(f'/feedback/{feedback_id}')).status_code == 404
                 app.dependency_overrides[get_current_admin] = lambda: SimpleNamespace(id=3,is_root_admin=False,can_manage_admins=False)
                 assert (await http.patch(f'/admin/feedback/{feedback_id}',json={'status':'replied','reply':'reply'})).status_code == 403
                 app.dependency_overrides[get_current_admin] = lambda: SimpleNamespace(id=3,is_root_admin=False,can_manage_admins=True)
                 assert (await http.patch(f'/admin/feedback/{feedback_id}',json={'status':'replied','reply':'已处理'})).status_code == 200
                 assert (await http.patch(f'/admin/feedback/{feedback_id}',json={'status':'closed'})).status_code == 200
-                app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=17)
+                app.dependency_overrides[get_current_user] = lambda: consenting_user(17)
                 result = (await http.get(f'/feedback/{feedback_id}')).json()['data']
                 assert result['status'] == 'closed'
                 assert result['reply'] == '已处理'

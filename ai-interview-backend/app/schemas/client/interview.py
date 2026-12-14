@@ -2,7 +2,7 @@ from typing import Any, Dict, Literal, Optional
 
 from pydantic import Field, field_validator
 
-from app.constants.competition import DEFAULT_TARGET_POSITION
+from app.constants.positions import DEFAULT_TARGET_POSITION
 
 from ..base import BaseSchema
 

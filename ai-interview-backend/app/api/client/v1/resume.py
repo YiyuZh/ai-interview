@@ -10,7 +10,7 @@ from app.core.celery_app import celery_app
 from app.db.session import get_db
 from app.exceptions.http_exceptions import ValidationError
 from app.models.user import User
-from app.constants.competition import DEFAULT_TARGET_POSITION
+from app.constants.positions import DEFAULT_TARGET_POSITION
 from app.schemas.response import ApiResponse
 from app.schemas.client.resume import ResumePolishRequest
 from app.services.client.resume_service import resume_service

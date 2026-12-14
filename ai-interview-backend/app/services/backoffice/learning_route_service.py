@@ -7,7 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants.competition import POSITION_PROFILES
+from app.constants.positions import POSITION_PROFILES
 from app.constants.learning_routes import iter_builtin_learning_route_stage_records
 from app.exceptions.http_exceptions import NotFoundError, ValidationError
 from app.models.learning_route_stage import LearningRouteStage
