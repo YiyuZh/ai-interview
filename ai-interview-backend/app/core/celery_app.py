@@ -17,13 +17,7 @@ celery_app = Celery(
     ],
 )
 
-celery_app.conf.beat_schedule = {
-    "demo-every-minute": {
-        "task": "app.schedule.jobs.demo.execute",
-        "schedule": 60.0,
-        "options": {"queue": "scheduled_tasks"},
-    },
-}
+celery_app.conf.beat_schedule = {}
 
 celery_app.conf.timezone = "UTC"
 celery_app.conf.task_queues = {

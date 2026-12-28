@@ -301,8 +301,26 @@ class PublicTextMixin:
                 cleaned.get("next_best_followup"),
                 fallback_question=fallback_question,
             )
-        for key in ("unresolved_gaps",):
+        for key in ("unresolved_gaps", "covered_points", "missed_points"):
             cleaned[key] = cls._safe_visible_list(cleaned.get(key) or [])
+        if "actionable_tip" in cleaned:
+            cleaned["actionable_tip"] = cls._safe_visible_text(cleaned.get("actionable_tip")) or ""
+        if isinstance(cleaned.get("rubric_checklist"), list):
+            safe_checklist = []
+            for item in cleaned.get("rubric_checklist") or []:
+                if not isinstance(item, dict):
+                    continue
+                criterion = cls._safe_visible_text(item.get("criterion"))
+                if not criterion:
+                    continue
+                safe_checklist.append(
+                    {
+                        "criterion": criterion,
+                        "status": str(item.get("status") or "partial"),
+                        "evidence": cls._safe_visible_text(item.get("evidence")) or "",
+                    }
+                )
+            cleaned["rubric_checklist"] = safe_checklist
         for key in ("evidence_strength_delta", "claim_confidence_change"):
             safe_items = []
             for item in cleaned.get(key) or []:

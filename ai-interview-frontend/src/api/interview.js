@@ -21,6 +21,14 @@ export function reevaluateAnswer(interviewId, questionIndex) {
   return api.post(`/interviews/${interviewId}/questions/${questionIndex}/reevaluate`)
 }
 
+export function redoQuestionAnswer(interviewId, questionIndex, answer) {
+  return api.post(
+    `/interviews/${interviewId}/questions/${questionIndex}/redo`,
+    { answer },
+    { timeout: answerStreamTimeout }
+  )
+}
+
 async function readResponseError(response) {
   try {
     const payload = await response.clone().json()

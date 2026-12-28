@@ -395,11 +395,15 @@ class QuestionBuilderMixin:
     @classmethod
     def _build_question_scores(cls, questions: List[Dict]) -> List[Dict]:
         items = []
-        for question in questions:
+        for idx, question in enumerate(questions):
             safe_question = cls._sanitize_question_public_fields(question)
+            evaluation = safe_question.get("evaluation") if isinstance(safe_question.get("evaluation"), dict) else {}
+            redo_history = safe_question.get("redo_history") if isinstance(safe_question.get("redo_history"), list) else []
             items.append(
                 {
+                    "question_index": int(safe_question.get("index")) if safe_question.get("index") is not None else idx,
                     "question": safe_question.get("question"),
+                    "answer": safe_question.get("answer") or "",
                     "score": float(safe_question.get("score") or 0),
                     "feedback": safe_question.get("feedback") or "",
                     "category": safe_question.get("category"),
@@ -407,6 +411,12 @@ class QuestionBuilderMixin:
                     "difficulty_level": safe_question.get("difficulty_level"),
                     "difficulty_guidance": safe_question.get("difficulty_guidance"),
                     "rubric_summary": safe_question.get("rubric_summary"),
+                    "rubric_checklist": evaluation.get("rubric_checklist") or [],
+                    "covered_points": evaluation.get("covered_points") or [],
+                    "missed_points": evaluation.get("missed_points") or [],
+                    "actionable_tip": evaluation.get("actionable_tip") or "",
+                    "redo_count": len(redo_history),
+                    "previous_score": redo_history[-1].get("previous_score") if redo_history else None,
                 }
             )
         return items

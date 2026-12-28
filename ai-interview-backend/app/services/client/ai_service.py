@@ -22,6 +22,7 @@ from app.services.client.llm.blueprint import ResumeEvidenceBlueprintMixin
 from app.services.client.llm.prompt_context import PromptContextMixin
 from app.services.client.llm.resume import ResumeAnalysisMixin
 from app.services.client.llm.interview import InterviewLLMMixin
+from app.services.common.deepseek_config_service import DeepSeekConfigService
 from app.services.client.llm.constants import (
     PANEL_OUTPUT_VERSION,
     DEEPSEEK_V4_MODELS,
@@ -128,10 +129,17 @@ class AIService(
         if normalized_provider != "deepseek":
             return normalized_model, {}
 
+        normalized_model = DeepSeekConfigService.DEEPSEEK_MODEL_ALIASES.get(
+            normalized_model, normalized_model
+        )
         if normalized_model not in DEEPSEEK_V4_MODELS:
+            configured = DeepSeekConfigService.DEEPSEEK_MODEL_ALIASES.get(
+                (settings.DEEPSEEK_MODEL or "").strip(),
+                (settings.DEEPSEEK_MODEL or "").strip(),
+            )
             normalized_model = (
-                settings.DEEPSEEK_MODEL
-                if settings.DEEPSEEK_MODEL in DEEPSEEK_V4_MODELS
+                configured
+                if configured in DEEPSEEK_V4_MODELS
                 else "deepseek-v4-pro"
             )
 

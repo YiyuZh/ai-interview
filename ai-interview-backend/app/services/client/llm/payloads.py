@@ -468,6 +468,99 @@ class PayloadNormalizerMixin:
             "claim_confidence_change": claim_confidence_change,
             "unresolved_gaps": unresolved_gaps,
             "next_best_followup": next_best_followup,
+            **cls._normalize_atomic_rubric_fields(
+                payload=payload,
+                strengths=strengths,
+                gaps=gaps,
+                unresolved_gaps=unresolved_gaps,
+                next_best_followup=next_best_followup,
+            ),
+        }
+
+    @classmethod
+    def _normalize_atomic_rubric_fields(
+        cls,
+        *,
+        payload: Dict[str, Any],
+        strengths: Sequence[str],
+        gaps: Sequence[str],
+        unresolved_gaps: Sequence[str],
+        next_best_followup: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        raw_checklist = payload.get("rubric_checklist")
+        if not isinstance(raw_checklist, list):
+            raw_checklist = (payload.get("moderator") or {}).get("rubric_checklist")
+        checklist: List[Dict[str, str]] = []
+        valid_statuses = {"covered", "partial", "missed"}
+        if isinstance(raw_checklist, list):
+            for entry in raw_checklist:
+                if not isinstance(entry, dict):
+                    continue
+                criterion = cls._string_or_empty(
+                    entry.get("criterion") or entry.get("point") or entry.get("item")
+                )
+                if not criterion:
+                    continue
+                raw_status = cls._string_or_empty(entry.get("status")).lower()
+                if raw_status in {"pass", "met", "yes", "true", "done"}:
+                    status = "covered"
+                elif raw_status in {"missing", "fail", "no", "false", "gap"}:
+                    status = "missed"
+                elif raw_status in valid_statuses:
+                    status = raw_status
+                else:
+                    status = "partial"
+                evidence = cls._string_or_empty(
+                    entry.get("evidence") or entry.get("reason") or entry.get("detail")
+                )
+                checklist.append(
+                    {
+                        "criterion": criterion[:140],
+                        "status": status,
+                        "evidence": evidence[:240],
+                    }
+                )
+                if len(checklist) >= 6:
+                    break
+
+        covered_points = cls._string_list(
+            payload.get("covered_points")
+            or (payload.get("moderator") or {}).get("covered_points")
+            or [item["criterion"] for item in checklist if item["status"] == "covered"]
+            or list(strengths),
+            limit=5,
+        )
+        missed_points = cls._string_list(
+            payload.get("missed_points")
+            or (payload.get("moderator") or {}).get("missed_points")
+            or [item["criterion"] for item in checklist if item["status"] in {"missed", "partial"}]
+            or list(unresolved_gaps)
+            or list(gaps),
+            limit=5,
+        )
+        if not checklist:
+            for item in covered_points[:3]:
+                checklist.append({"criterion": item[:140], "status": "covered", "evidence": "回答中已体现该要点。"})
+            for item in missed_points[:3]:
+                checklist.append({"criterion": item[:140], "status": "missed", "evidence": "本轮回答尚未给出足够具体的事实或量化依据。"})
+
+        actionable_tip = cls._string_or_empty(
+            payload.get("actionable_tip")
+            or (payload.get("moderator") or {}).get("actionable_tip")
+        )
+        if not actionable_tip:
+            if missed_points:
+                actionable_tip = f"重练建议：优先补齐“{missed_points[0]}”，按背景-你的决策-量化结果三步展开。"
+            elif isinstance(next_best_followup, dict) and next_best_followup.get("question"):
+                actionable_tip = f"重练建议：尝试提前回应追问“{next_best_followup['question']}”。"
+            else:
+                actionable_tip = "重练建议：补充一组可验证的量化指标与关键技术/业务取舍。"
+
+        return {
+            "rubric_checklist": checklist[:6],
+            "covered_points": covered_points,
+            "missed_points": missed_points,
+            "actionable_tip": actionable_tip[:300],
         }
 
     @classmethod

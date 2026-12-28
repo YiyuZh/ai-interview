@@ -186,10 +186,12 @@ class InterviewLLMMixin:
                     "Reply in Simplified Chinese. "
                     'Schema: {"score":7.5,"feedback":"","follow_up":false,"strengths":[""],"gaps":[""],'
                     '"unresolved_gaps":[""],"next_focus":"","selected_followups":[""],'
+                    '"rubric_checklist":[{"criterion":"明确说明个人职责与技术/业务取舍","status":"covered|partial|missed","evidence":"引用回答原话或指出具体缺失"}],'
+                    '"covered_points":[""],"missed_points":[""],"actionable_tip":"下一轮或重练时可直接落地的具体改写建议",'
                     '"evidence_strength_delta":[{"evidence":"","delta":"strengthened|unchanged|weakened|insufficient","reason":"","source_ids":[1],"source_summary":[""]}],'
                     '"claim_confidence_change":[{"claim":"","from_level":"weak","to_level":"moderate","change":"increased|unchanged|decreased","reason":""}],'
                     '"next_best_followup":{"question":"","reason":"","target_gap":"","target_evidence":[""],"evidence_source_ids":[1],"evidence_source_summary":[""]}}. '
-                    "Score range is 1-10. Feedback should be concise and actionable."
+                    "Score range is 1-10. Avoid generic praise; anchor rubric_checklist (3-5 concrete atomic criteria), covered_points, missed_points, and actionable_tip to what the candidate actually said or omitted."
                     "When difficulty guidance or rubric is provided, explain the score against that bar without exposing internal field names."
                     f"\n{cls._build_grounding_rules('evaluation', has_routed_evidence=bool(selected_slices))}"
                     f"\n{cls._build_knowledge_base_context(knowledge_base, selected_slices=selected_slices)}"
@@ -272,10 +274,12 @@ class InterviewLLMMixin:
                     '"metadata":{"mode":"panel","version":"panel_structured_v1",'
                     '"retrieved_slice_ids":[1,2],"fallback_allowed":true},'
                     '"strengths":[""],"gaps":[""],"unresolved_gaps":[""],'
+                    '"rubric_checklist":[{"criterion":"明确说明个人职责与技术/业务取舍","status":"covered|partial|missed","evidence":"引用回答原话或指出具体缺失"}],'
+                    '"covered_points":[""],"missed_points":[""],"actionable_tip":"下一轮或重练时可直接落地的具体改写建议",'
                     '"evidence_strength_delta":[{"evidence":"","delta":"strengthened|unchanged|weakened|insufficient","reason":"","source_ids":[1],"source_summary":[""]}],'
                     '"claim_confidence_change":[{"claim":"","from_level":"weak","to_level":"moderate","change":"increased|unchanged|decreased","reason":""}],'
                     '"next_best_followup":{"question":"","reason":"","target_gap":"","target_evidence":[""],"evidence_source_ids":[1],"evidence_source_summary":[""]}}. '
-                    "The outward feedback must remain one moderator voice and be concise."
+                    "The outward feedback must remain one moderator voice, concise, and free of generic praise; provide 3-5 concrete atomic criteria in rubric_checklist plus covered_points, missed_points, and actionable_tip."
                     "When difficulty guidance or rubric is provided, explain the score against that bar without exposing internal field names."
                     f"\n{cls._build_grounding_rules('panel_evaluation', has_routed_evidence=bool(selected_slices))}"
                     f"\n{cls._build_panel_context(panel_snapshot)}\n"

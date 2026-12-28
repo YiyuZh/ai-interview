@@ -14,6 +14,7 @@ from app.models.interview import Interview
 from app.models.user import User
 from app.constants.privacy import BASE_PRIVACY_CONSENT_ERROR
 from app.schemas.client.interview import (
+    AnswerRedo,
     AnswerSubmit,
     CaseDataContributionConsentUpdate,
     InterviewStart,
@@ -209,6 +210,25 @@ async def reevaluate_answer(
         user_id=current_user.id,
         interview_id=interview_id,
         question_index=question_index,
+        ai_config=await _build_answer_runtime_config(db, current_user, interview_id),
+    )
+    return ApiResponse.success(data=result)
+
+
+@router.post("/{interview_id}/questions/{question_index}/redo")
+async def redo_answer(
+    interview_id: int,
+    question_index: int,
+    data: AnswerRedo,
+    current_user: User = Depends(require_base_privacy_consent),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await interview_service.redo_answer(
+        db=db,
+        user_id=current_user.id,
+        interview_id=interview_id,
+        question_index=question_index,
+        answer=data.answer,
         ai_config=await _build_answer_runtime_config(db, current_user, interview_id),
     )
     return ApiResponse.success(data=result)

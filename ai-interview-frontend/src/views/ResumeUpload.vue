@@ -506,8 +506,8 @@ const aiProviderDefaults = {
 }
 const aiProviderModelOptions = {
   deepseek: [
-    { value: 'deepseek-v4-pro', label: 'deepseek-v4-pro (recommended)' },
-    { value: 'deepseek-v4-flash', label: 'deepseek-v4-flash (fast / low cost)' }
+    { value: 'deepseek-v4-pro', label: 'deepseek-v4-pro (深度高质量 · 推荐)' },
+    { value: 'deepseek-flash', label: 'deepseek-flash (低延迟 / 低成本)' }
   ],
   openai: [
     { value: 'gpt-5.2-chat-latest', label: 'gpt-5.2-chat-latest' },

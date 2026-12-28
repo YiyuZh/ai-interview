@@ -173,7 +173,15 @@
           </svg>
         </div>
         <div class="bubble thinking-bubble">
-          <span class="dot-animation">AI 思考中<span class="dots"></span></span>
+          <div class="thinking-header">
+            <span class="dot-animation">深度评估中<span class="dots"></span></span>
+            <span class="thinking-meta">{{ thinkingModelLabel }} · 已等待 {{ thinkingElapsed }}s</span>
+          </div>
+          <div class="thinking-steps" aria-label="评估阶段进度">
+            <span :class="['thinking-step', { active: thinkingStageIndex >= 1, done: thinkingStageIndex > 1 }]">1. 整理回答</span>
+            <span :class="['thinking-step', { active: thinkingStageIndex >= 2, done: thinkingStageIndex > 2 }]">2. 核验原子清单</span>
+            <span :class="['thinking-step', { active: thinkingStageIndex >= 3 }]">3. 生成追问与建议</span>
+          </div>
           <small v-if="streamStatus" class="stream-status-text">{{ safeText(streamStatus) }}</small>
         </div>
       </div>
@@ -205,6 +213,14 @@
             {{ reevaluatingScoreIds[latestRoundSummary.id] ? '重评中...' : '重试评分' }}
           </button>
           <button
+            v-if="latestRoundSummary && Number.isInteger(Number(latestRoundSummary.questionIndex))"
+            class="score-redo-btn"
+            type="button"
+            @click="openRedoDrawer(latestRoundSummary)"
+          >
+            {{ latestRoundSummary.redoCount > 0 ? `再次重练 (已练 ${latestRoundSummary.redoCount} 次)` : '针对本题重练' }}
+          </button>
+          <button
             class="round-feedback-btn"
             type="button"
             :aria-expanded="roundSummaryExpanded"
@@ -218,6 +234,33 @@
         </div>
       </div>
       <div v-if="roundSummaryExpanded" class="round-feedback-detail">
+        <div
+          v-if="latestRoundSummary.rubricChecklist?.length || latestRoundSummary.actionableTip"
+          class="rubric-checklist-box"
+        >
+          <div class="rubric-checklist-head">
+            <strong>原子评分清单</strong>
+            <span v-if="latestRoundSummary.previousScore !== null && latestRoundSummary.scoreDelta !== null" class="redo-delta-pill">
+              重练对比：{{ formatScoreText(latestRoundSummary.previousScore) }} -> {{ formatScoreText(latestRoundSummary.score) }}（{{ formatScoreDelta(latestRoundSummary.scoreDelta) }}）
+            </span>
+          </div>
+          <ul v-if="latestRoundSummary.rubricChecklist?.length" class="rubric-checklist-list">
+            <li
+              v-for="(item, idx) in latestRoundSummary.rubricChecklist"
+              :key="`rubric-${idx}`"
+              :class="['rubric-item', `status-${item.status || 'partial'}`]"
+            >
+              <span class="rubric-status-tag">{{ checklistStatusLabel(item.status) }}</span>
+              <div class="rubric-item-body">
+                <strong>{{ safeText(item.criterion) }}</strong>
+                <span v-if="item.evidence">{{ safeText(item.evidence) }}</span>
+              </div>
+            </li>
+          </ul>
+          <p v-if="latestRoundSummary.actionableTip" class="rubric-tip">
+            <strong>可执行改进：</strong>{{ safeText(latestRoundSummary.actionableTip) }}
+          </p>
+        </div>
         <p v-if="latestRoundSummary.questionReason" class="round-loop-feedback">
           {{ safeText(latestRoundSummary.questionReason) }}
         </p>
@@ -288,6 +331,52 @@
       </div>
     </div>
 
+    <div v-if="!preparing && !loadError && redoOpenItem" class="redo-drawer">
+      <div class="redo-drawer-head">
+        <div>
+          <strong>单题重练 · {{ redoOpenItem.label }}</strong>
+          <p v-if="redoOpenItem.questionText" class="redo-drawer-question">{{ safeText(redoOpenItem.questionText) }}</p>
+        </div>
+        <button type="button" class="round-feedback-close" aria-label="关闭单题重练" @click="closeRedoDrawer">×</button>
+      </div>
+      <div v-if="redoOpenItem.missedPoints?.length" class="redo-hints">
+        <span>上次遗漏要点（建议优先补齐）：</span>
+        <ul>
+          <li v-for="(pt, idx) in redoOpenItem.missedPoints" :key="`redo-miss-${idx}`">{{ safeText(pt) }}</li>
+        </ul>
+      </div>
+      <p v-if="redoOpenItem.actionableTip" class="redo-tip-line">{{ safeText(redoOpenItem.actionableTip) }}</p>
+      <textarea
+        v-model="redoAnswerText"
+        rows="4"
+        :maxlength="ANSWER_MAX_LENGTH"
+        :disabled="redoSubmitting"
+        placeholder="结合上面的遗漏要点重新组织你的回答（例如补齐个人主导动作、量化指标和取舍）..."
+      ></textarea>
+      <p v-if="redoError" class="redo-error">{{ safeText(redoError) }}</p>
+      <div v-if="redoResult" class="redo-result-box">
+        <strong>
+          重练完成：{{ formatScoreText(redoResult.previous_score) }} -> {{ formatScoreText(redoResult.score) }}
+          （{{ formatScoreDelta(redoResult.score_delta) }}）
+        </strong>
+        <p v-if="redoResult.newly_covered_points?.length">
+          本次新补齐：{{ safeJoin(redoResult.newly_covered_points) }}
+        </p>
+        <p v-else-if="redoResult.feedback">{{ safeText(redoResult.feedback) }}</p>
+      </div>
+      <div class="redo-drawer-actions">
+        <button
+          type="button"
+          class="btn-primary"
+          :disabled="!redoAnswerText.trim() || redoSubmitting"
+          @click="submitRedoAnswer"
+        >
+          {{ redoSubmitting ? '深度模型重评中...' : '提交重练并对比得分' }}
+        </button>
+        <button type="button" class="btn-secondary" :disabled="redoSubmitting" @click="closeRedoDrawer">关闭</button>
+      </div>
+    </div>
+
     <AiConfigErrorNotice v-if="!preparing && !loadError && streamError" :error="safeText(streamError)" class="interview-error-notice" />
 
     <div v-if="!preparing && !loadError && !finished" class="input-area">
@@ -354,6 +443,14 @@
                   {{ evaluationQualityLabel(item.evaluationQuality) }}
                 </span>
                 <button
+                  v-if="Number.isInteger(Number(item.questionIndex))"
+                  class="score-redo-btn"
+                  type="button"
+                  @click="openRedoDrawer(item)"
+                >
+                  {{ item.redoCount > 0 ? `重练 (${item.redoCount})` : '单题重练' }}
+                </button>
+                <button
                   v-if="canRetryRound(item)"
                   class="score-retry-btn"
                   type="button"
@@ -388,10 +485,10 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { getMessages, reevaluateAnswer, submitAnswerStream } from '../api/interview'
+import { getMessages, redoQuestionAnswer, reevaluateAnswer, submitAnswerStream } from '../api/interview'
 import AiConfigErrorNotice from '../components/AiConfigErrorNotice.vue'
 import { isAiConfigError } from '../utils/aiConfigError'
 import { getInterviewDifficultyProfile } from '../utils/interviewDifficulty'
@@ -435,6 +532,15 @@ const roundScoreHistory = ref([])
 const scorePanelCollapsed = ref(false)
 const expandedScoreItems = ref({})
 const reevaluatingScoreIds = ref({})
+const thinkingElapsed = ref(0)
+const thinkingStageIndex = ref(1)
+const thinkingModelLabel = ref('DeepSeek V4 Pro')
+let thinkingTimer = null
+const redoOpenItem = ref(null)
+const redoAnswerText = ref('')
+const redoSubmitting = ref(false)
+const redoError = ref('')
+const redoResult = ref(null)
 const interviewMeta = ref(null)
 const loadErrorIsAiConfig = computed(() => isAiConfigError(loadError.value))
 const answerLength = computed(() => answer.value.length)
@@ -527,6 +633,98 @@ function toggleScoreItem(id) {
     [id]: !expandedScoreItems.value[id]
   }
 }
+
+function checklistStatusLabel(status) {
+  if (status === 'covered') return '已命中'
+  if (status === 'missed') return '待补齐'
+  return '部分命中'
+}
+
+function formatScoreDelta(delta) {
+  const num = Number(delta)
+  if (!Number.isFinite(num)) return '0.0'
+  return num >= 0 ? `+${num.toFixed(1)}` : num.toFixed(1)
+}
+
+function startThinkingTimer() {
+  stopThinkingTimer()
+  thinkingElapsed.value = 0
+  thinkingStageIndex.value = 1
+  thinkingTimer = setInterval(() => {
+    thinkingElapsed.value += 1
+    if (thinkingElapsed.value >= 8 && thinkingStageIndex.value < 3) {
+      thinkingStageIndex.value = 3
+    } else if (thinkingElapsed.value >= 2 && thinkingStageIndex.value < 2) {
+      thinkingStageIndex.value = 2
+    }
+  }, 1000)
+}
+
+function stopThinkingTimer() {
+  if (thinkingTimer) {
+    clearInterval(thinkingTimer)
+    thinkingTimer = null
+  }
+}
+
+function openRedoDrawer(item) {
+  if (!item || !Number.isInteger(Number(item.questionIndex))) return
+  redoOpenItem.value = item
+  redoError.value = ''
+  redoResult.value = null
+  const existingMsg = [...messages.value]
+    .reverse()
+    .find(msg => msg.role === 'candidate' && Number(msg.question_index ?? msg.questionIndex) === Number(item.questionIndex))
+  redoAnswerText.value = existingMsg?.content || ''
+}
+
+function closeRedoDrawer() {
+  redoOpenItem.value = null
+  redoAnswerText.value = ''
+  redoError.value = ''
+  redoResult.value = null
+}
+
+async function submitRedoAnswer() {
+  const target = redoOpenItem.value
+  const text = redoAnswerText.value.trim()
+  if (!target || !text || redoSubmitting.value) return
+  const questionIndex = Number(target.questionIndex)
+  if (!Number.isInteger(questionIndex) || questionIndex < 0) return
+  redoSubmitting.value = true
+  redoError.value = ''
+  redoResult.value = null
+  try {
+    const result = await redoQuestionAnswer(interviewId, questionIndex, text)
+    redoResult.value = result
+    const nextSummary = normalizeRoundSummary(result)
+    const updated = upsertRoundSummary(nextSummary, { setLatest: false })
+    if (updated) {
+      redoOpenItem.value = updated
+      if (latestRoundSummary.value?.id === updated.id) {
+        latestRoundSummary.value = updated
+        roundSummaryExpanded.value = true
+        roundSummaryDismissed.value = false
+      }
+    }
+    const candidate = [...messages.value]
+      .reverse()
+      .find(msg => msg.role === 'candidate' && Number(msg.question_index ?? msg.questionIndex) === questionIndex)
+    if (candidate) {
+      candidate.content = text
+      candidate.score = result.score
+      candidate.feedback = result.feedback
+    }
+  } catch (error) {
+    redoError.value = error?.message || '单题重练评估失败，请稍后重试。'
+  } finally {
+    redoSubmitting.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  stopThinkingTimer()
+})
 
 async function handleReevaluateScore(item) {
   const questionIndex = Number(item?.questionIndex)
@@ -626,8 +824,15 @@ function hydrateMessages(data) {
     .find(item => item.role === 'candidate' && ((item.score !== null && item.score !== undefined) || item.feedback))
   if (latestScored) {
     latestRoundSummary.value = normalizeRoundSummary({
+      question_index: latestScored.question_index,
+      question_text: latestScored.question_text,
       score: latestScored.score,
       feedback: latestScored.feedback || '上一轮回答已有评分反馈。',
+      rubric_checklist: latestScored.rubric_checklist || [],
+      covered_points: latestScored.covered_points || [],
+      missed_points: latestScored.missed_points || [],
+      actionable_tip: latestScored.actionable_tip || '',
+      redo_count: latestScored.redo_count || 0,
       evaluation_quality: latestScored.evaluation_quality,
       evaluation_mode: latestScored.evaluation_mode,
       fallback_reason: latestScored.fallback_reason,
@@ -651,8 +856,14 @@ function hydrateMessages(data) {
     .forEach(item => {
       upsertRoundSummary(normalizeRoundSummary({
         question_index: item.question_index,
+        question_text: item.question_text,
         score: item.score,
         feedback: item.feedback || '上一轮回答已有评分反馈。',
+        rubric_checklist: item.rubric_checklist || [],
+        covered_points: item.covered_points || [],
+        missed_points: item.missed_points || [],
+        actionable_tip: item.actionable_tip || '',
+        redo_count: item.redo_count || 0,
         evaluation_quality: item.evaluation_quality,
         evaluation_mode: item.evaluation_mode,
         fallback_reason: item.fallback_reason,
@@ -734,6 +945,7 @@ async function handleSubmit() {
   messages.value.push(optimisticMessage)
   scrollToBottom()
   thinking.value = true
+  startThinkingTimer()
   streamingText.value = ''
   streamError.value = ''
   streamStatus.value = ''
@@ -765,7 +977,7 @@ async function handleSubmit() {
         answerPersisted = true
         const roundSummary = normalizeRoundSummary(data)
         upsertRoundSummary(roundSummary)
-        roundSummaryExpanded.value = false
+        roundSummaryExpanded.value = Boolean(roundSummary?.rubricChecklist?.length || roundSummary?.missedPoints?.length)
         roundSummaryDismissed.value = false
 
         if (rawStreamText.trim()) {
@@ -797,6 +1009,13 @@ async function handleSubmit() {
       },
       data => {
         streamStatus.value = data?.content || ''
+        if (data?.model) thinkingModelLabel.value = data.model
+        if (Number.isInteger(Number(data?.stage_index))) {
+          thinkingStageIndex.value = Math.max(thinkingStageIndex.value, Number(data.stage_index))
+        }
+        if (Number.isFinite(Number(data?.elapsed_seconds))) {
+          thinkingElapsed.value = Math.max(thinkingElapsed.value, Number(data.elapsed_seconds))
+        }
       },
       { controller: streamController }
     )
@@ -824,6 +1043,7 @@ async function handleSubmit() {
     messages.value.push({ role: 'interviewer', content: `出错了：${safeText(streamError.value)}` })
     scrollToBottom()
   } finally {
+    stopThinkingTimer()
     thinking.value = false
     streamStatus.value = ''
     if (activeAnswerController.value === streamController) {
@@ -1808,5 +2028,222 @@ function cancelCurrentAnswerStream() {
   .round-feedback-detail {
     max-height: 25vh;
   }
+}
+
+.thinking-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.thinking-meta {
+  font-size: 11px;
+  color: #4f46e5;
+  background: #eef2ff;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.thinking-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.thinking-step {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.thinking-step.active {
+  background: #eef2ff;
+  color: #4338ca;
+  font-weight: 600;
+}
+
+.thinking-step.done {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.score-redo-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  color: #3730a3;
+  cursor: pointer;
+}
+
+.score-redo-btn:hover {
+  background: #e0e7ff;
+}
+
+.rubric-checklist-box {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.rubric-checklist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.redo-delta-pill {
+  font-size: 12px;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rubric-checklist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.rubric-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.rubric-status-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rubric-item.status-covered .rubric-status-tag {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.rubric-item.status-partial .rubric-status-tag {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.rubric-item.status-missed .rubric-status-tag {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.rubric-item-body {
+  display: grid;
+  gap: 2px;
+  color: #334155;
+}
+
+.rubric-item-body strong {
+  color: #0f172a;
+}
+
+.rubric-tip {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+  font-size: 12px;
+  color: #1e293b;
+  line-height: 1.6;
+}
+
+.redo-drawer {
+  flex-shrink: 0;
+  margin: 0 16px 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #c7d2fe;
+  display: grid;
+  gap: 8px;
+}
+
+.redo-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.redo-drawer-question {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #334155;
+}
+
+.redo-hints {
+  font-size: 12px;
+  color: #991b1b;
+  background: #fef2f2;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.redo-hints ul {
+  margin: 4px 0 0 16px;
+  padding: 0;
+}
+
+.redo-tip-line {
+  margin: 0;
+  font-size: 12px;
+  color: #3730a3;
+}
+
+.redo-drawer textarea {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.redo-error {
+  margin: 0;
+  font-size: 12px;
+  color: #dc2626;
+}
+
+.redo-result-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12px;
+  display: grid;
+  gap: 4px;
+}
+
+.redo-drawer-actions {
+  display: flex;
+  gap: 8px;
 }
 </style>

@@ -205,11 +205,15 @@
       </div>
 
       <div v-if="report.question_scores?.length" class="card section-card">
-        <h3>各题得分</h3>
+        <h3>各题得分与原子评分清单</h3>
         <div v-for="(q, i) in report.question_scores" :key="i" class="q-score-item">
           <div class="q-score-header">
             <span class="q-index">Q{{ i + 1 }}</span>
             <span class="q-text">{{ sanitizedQuestion(q.question) }}</span>
+            <span v-if="q.redo_count > 0" class="q-redo-badge">已重练 {{ q.redo_count }} 次</span>
+            <button type="button" class="q-redo-trigger" @click="openReportRedo(q, i)">
+              {{ reportRedoIndex === i ? '收起重练' : '针对本题重练' }}
+            </button>
             <span
               class="q-score"
               :style="{ color: q.score >= 7 ? '#059669' : q.score >= 5 ? '#d97706' : '#dc2626' }"
@@ -222,6 +226,41 @@
               class="q-bar-fill"
               :style="{ width: `${q.score * 10}%`, background: q.score >= 7 ? '#10b981' : q.score >= 5 ? '#f59e0b' : '#ef4444' }"
             ></div>
+          </div>
+          <p v-if="q.feedback" class="q-feedback-note">{{ q.feedback }}</p>
+          <ul v-if="q.rubric_checklist?.length" class="q-rubric-list">
+            <li v-for="(item, idx) in q.rubric_checklist" :key="`qr-${i}-${idx}`" :class="['q-rubric-item', `status-${item.status || 'partial'}`]">
+              <span class="q-rubric-tag">{{ reportChecklistStatusLabel(item.status) }}</span>
+              <span><strong>{{ item.criterion }}</strong><template v-if="item.evidence"> — {{ item.evidence }}</template></span>
+            </li>
+          </ul>
+          <p v-if="q.actionable_tip" class="q-tip-note">改进建议：{{ q.actionable_tip }}</p>
+          <div v-if="reportRedoDeltaByIndex[i]" class="q-redo-delta">
+            重练结果：{{ reportRedoDeltaByIndex[i].previous_score }} -> {{ reportRedoDeltaByIndex[i].score }}
+            （{{ reportRedoDeltaByIndex[i].score_delta >= 0 ? `+${reportRedoDeltaByIndex[i].score_delta}` : reportRedoDeltaByIndex[i].score_delta }}）
+            <span v-if="reportRedoDeltaByIndex[i].newly_covered_points?.length">
+              · 新补齐：{{ reportRedoDeltaByIndex[i].newly_covered_points.join('；') }}
+            </span>
+          </div>
+          <div v-if="reportRedoIndex === i" class="q-redo-box">
+            <textarea
+              v-model="reportRedoText"
+              rows="3"
+              placeholder="针对上面标为“待补齐”的要点重新组织你的回答..."
+              :disabled="reportRedoSubmitting"
+            ></textarea>
+            <p v-if="reportRedoError" class="q-redo-error">{{ reportRedoError }}</p>
+            <div class="q-redo-actions">
+              <button
+                type="button"
+                class="btn-primary"
+                :disabled="!reportRedoText.trim() || reportRedoSubmitting"
+                @click="submitReportRedo(q, i)"
+              >
+                {{ reportRedoSubmitting ? '深度模型重评中...' : '提交单题重练' }}
+              </button>
+              <button type="button" class="btn-secondary" :disabled="reportRedoSubmitting" @click="cancelReportRedo">取消</button>
+            </div>
           </div>
         </div>
       </div>
@@ -257,7 +296,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CaseDataContributionCard from '../components/CaseDataContributionCard.vue'
 import AiConfigErrorNotice from '../components/AiConfigErrorNotice.vue'
-import { getReport, updateCaseDataContributionConsent } from '../api/interview'
+import { getReport, redoQuestionAnswer, updateCaseDataContributionConsent } from '../api/interview'
 import { generateLearningPlan } from '../api/learningPlans'
 import {
   taskFromAbilityGap,
@@ -283,6 +322,65 @@ const selectedPlanAbilityIds = ref([])
 const caseDataContributionConsent = ref(false)
 const caseConsentSaving = ref(false)
 const caseConsentMessage = ref('')
+const reportRedoIndex = ref(null)
+const reportRedoText = ref('')
+const reportRedoSubmitting = ref(false)
+const reportRedoError = ref('')
+const reportRedoDeltaByIndex = ref({})
+
+function reportChecklistStatusLabel(status) {
+  if (status === 'covered') return '已命中'
+  if (status === 'missed') return '待补齐'
+  return '部分命中'
+}
+
+function openReportRedo(q, idx) {
+  if (reportRedoIndex.value === idx) {
+    cancelReportRedo()
+    return
+  }
+  reportRedoIndex.value = idx
+  reportRedoText.value = q?.answer || ''
+  reportRedoError.value = ''
+}
+
+function cancelReportRedo() {
+  reportRedoIndex.value = null
+  reportRedoText.value = ''
+  reportRedoError.value = ''
+}
+
+async function submitReportRedo(q, idx) {
+  const answerText = reportRedoText.value.trim()
+  if (!answerText || reportRedoSubmitting.value) return
+  const questionIndex = Number.isInteger(Number(q?.question_index)) ? Number(q.question_index) : idx
+  reportRedoSubmitting.value = true
+  reportRedoError.value = ''
+  try {
+    const res = await redoQuestionAnswer(interviewId, questionIndex, answerText)
+    q.score = res.score
+    q.answer = res.answer || answerText
+    q.feedback = res.feedback || q.feedback
+    q.rubric_checklist = res.rubric_checklist || q.rubric_checklist
+    q.covered_points = res.covered_points || q.covered_points
+    q.missed_points = res.missed_points || q.missed_points
+    q.actionable_tip = res.actionable_tip || q.actionable_tip
+    q.redo_count = res.redo_count || ((q.redo_count || 0) + 1)
+    if (res.overall_score !== null && res.overall_score !== undefined && data.value) {
+      data.value.overall_score = res.overall_score
+    }
+    reportRedoDeltaByIndex.value = {
+      ...reportRedoDeltaByIndex.value,
+      [idx]: res
+    }
+    reportRedoIndex.value = null
+    reportRedoText.value = ''
+  } catch (error) {
+    reportRedoError.value = error?.message || '单题重练失败，请稍后重试。'
+  } finally {
+    reportRedoSubmitting.value = false
+  }
+}
 const resumeEvaluation = computed(() => normalizeResumeEvaluation(report.value || {}))
 const matchingMetrics = computed(() => resumeEvaluation.value.matchingMetrics || null)
 const difficultyProfile = computed(() => getInterviewDifficultyProfile(
@@ -932,5 +1030,111 @@ onMounted(async () => {
   .q-text {
     white-space: normal;
   }
+}
+
+.q-redo-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.q-redo-trigger {
+  padding: 3px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  color: #3730a3;
+  cursor: pointer;
+}
+
+.q-feedback-note {
+  margin: 8px 0 6px;
+  font-size: 13px;
+  color: #4b5563;
+  line-height: 1.6;
+}
+
+.q-rubric-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.q-rubric-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #374151;
+}
+
+.q-rubric-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.q-rubric-item.status-covered .q-rubric-tag {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.q-rubric-item.status-partial .q-rubric-tag {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.q-rubric-item.status-missed .q-rubric-tag {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.q-tip-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #3730a3;
+}
+
+.q-redo-delta {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12px;
+}
+
+.q-redo-box {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.q-redo-box textarea {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.q-redo-error {
+  margin: 0;
+  font-size: 12px;
+  color: #dc2626;
+}
+
+.q-redo-actions {
+  display: flex;
+  gap: 8px;
 }
 </style>

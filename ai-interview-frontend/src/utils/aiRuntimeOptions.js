@@ -21,8 +21,8 @@ export const aiProviderDefaults = {
 
 export const aiProviderModelOptions = {
   deepseek: [
-    { value: 'deepseek-v4-pro', label: 'deepseek-v4-pro (recommended)' },
-    { value: 'deepseek-v4-flash', label: 'deepseek-v4-flash (fast / low cost)' }
+    { value: 'deepseek-v4-pro', label: 'deepseek-v4-pro (深度高质量 · 推荐)' },
+    { value: 'deepseek-flash', label: 'deepseek-flash (低延迟 / 低成本)' }
   ],
   openai: [
     { value: 'gpt-5.2-chat-latest', label: 'gpt-5.2-chat-latest' },
@@ -33,7 +33,8 @@ export const aiProviderModelOptions = {
 
 export function normalizeAiModel(provider, model) {
   const normalizedProvider = provider || 'deepseek'
-  const cleaned = (model || '').trim()
+  const raw = (model || '').trim()
+  const cleaned = raw === 'deepseek-v4-flash' ? 'deepseek-flash' : raw
   if (normalizedProvider !== 'deepseek') {
     return cleaned || aiProviderDefaults.openai.model
   }

@@ -254,6 +254,21 @@ class AnswerEvaluationMixin:
             "strengths": ["回答已完成记录，可继续进入下一题。"],
             "gaps": [target_gap or "仍需补充更具体的职责、行动和结果证据。"],
             "unresolved_gaps": [target_gap or "具体职责、行动过程、结果指标仍需进一步验证。"],
+            "rubric_checklist": [
+                {
+                    "criterion": "完整提交本轮回答并围绕题目作答",
+                    "status": "covered" if len(answer_text) >= 30 else "partial",
+                    "evidence": f"已记录 {len(answer_text)} 字回答。",
+                },
+                {
+                    "criterion": target_gap or "补充个人主导职责、关键取舍与量化结果",
+                    "status": "missed",
+                    "evidence": "高质量评分暂由保守兜底接管，建议稍后重试评分或针对本题重练。",
+                },
+            ],
+            "covered_points": ["回答已完成记录，可继续或针对本题重练。"],
+            "missed_points": [target_gap or "仍需补充更具体的职责、行动和量化结果证据。"],
+            "actionable_tip": f"重练建议：围绕“{target_gap or '核心经历'}”补全你的个人角色、关键决策与可验证指标。",
             "next_focus": target_gap or "补充可验证项目证据",
             "selected_followups": [followup_question],
             "evidence_strength_delta": [],

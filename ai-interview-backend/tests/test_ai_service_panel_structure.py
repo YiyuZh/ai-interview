@@ -778,12 +778,13 @@ def test_deepseek_v4_flash_uses_non_thinking_mode():
         ai_config={},
     )
 
-    assert model == "deepseek-v4-flash"
+    assert model == "deepseek-flash"
     assert kwargs == {"extra_body": {"thinking": {"type": "disabled"}}}
 
 
 @pytest.mark.unit
-def test_deepseek_unknown_model_falls_back_to_v4_pro():
+def test_deepseek_unknown_model_falls_back_to_v4_pro(monkeypatch):
+    monkeypatch.setattr(settings, "DEEPSEEK_MODEL", "deepseek-v4-pro")
     model, kwargs = AIService._normalize_model_request(
         provider="deepseek",
         model="deepseek-reasoner",

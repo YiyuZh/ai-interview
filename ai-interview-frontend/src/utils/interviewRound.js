@@ -35,6 +35,23 @@ export function normalizeRoundSummary(data, { panelMode = false } = {}) {
   const questionTargetEvidence = Array.isArray(data.question_target_evidence) ? data.question_target_evidence : []
   const nextBestFollowup =
     data.next_best_followup && typeof data.next_best_followup === 'object' ? data.next_best_followup : null
+  const rubricChecklist = Array.isArray(data.rubric_checklist)
+    ? data.rubric_checklist
+    : Array.isArray(data.evaluation?.rubric_checklist)
+      ? data.evaluation.rubric_checklist
+      : []
+  const coveredPoints = Array.isArray(data.covered_points)
+    ? data.covered_points
+    : Array.isArray(data.evaluation?.covered_points)
+      ? data.evaluation.covered_points
+      : []
+  const missedPoints = Array.isArray(data.missed_points)
+    ? data.missed_points
+    : Array.isArray(data.evaluation?.missed_points)
+      ? data.evaluation.missed_points
+      : []
+  const actionableTip = data.actionable_tip || data.evaluation?.actionable_tip || ''
+  const newlyCoveredPoints = Array.isArray(data.newly_covered_points) ? data.newly_covered_points : []
   const points = []
 
   panelViews.slice(0, 3).forEach(item => {
@@ -61,8 +78,17 @@ export function normalizeRoundSummary(data, { panelMode = false } = {}) {
 
   return {
     questionIndex: data.question_index ?? data.questionIndex ?? null,
+    questionText: data.question_text || data.questionText || '',
     feedback: data.feedback || moderator.reasoning_summary || '',
     score: data.score ?? null,
+    previousScore: data.previous_score ?? data.previousScore ?? null,
+    scoreDelta: data.score_delta ?? data.scoreDelta ?? null,
+    redoCount: Number(data.redo_count ?? data.redoCount ?? 0),
+    rubricChecklist: rubricChecklist.slice(0, 6),
+    coveredPoints: coveredPoints.slice(0, 5),
+    missedPoints: missedPoints.slice(0, 5),
+    newlyCoveredPoints: newlyCoveredPoints.slice(0, 5),
+    actionableTip,
     evaluationMode: data.evaluation_mode || data.evaluationMode || data.evaluation?.evaluation_mode || '',
     evaluationQuality:
       data.evaluation_quality ||

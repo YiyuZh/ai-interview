@@ -14,7 +14,8 @@ from app.models.user import User
 
 class DeepSeekConfigService:
     SUPPORTED_PROVIDERS = {"deepseek", "openai"}
-    DEEPSEEK_CHAT_MODELS = {"deepseek-v4-pro", "deepseek-v4-flash"}
+    DEEPSEEK_CHAT_MODELS = {"deepseek-v4-pro", "deepseek-flash"}
+    DEEPSEEK_MODEL_ALIASES = {"deepseek-v4-flash": "deepseek-flash"}
     OFFICIAL_HOSTS = {
         "deepseek": {"api.deepseek.com"},
         "openai": {"api.openai.com"},
@@ -176,6 +177,7 @@ class DeepSeekConfigService:
     @staticmethod
     def default_deepseek_model() -> str:
         configured = (settings.DEEPSEEK_MODEL or "").strip()
+        configured = DeepSeekConfigService.DEEPSEEK_MODEL_ALIASES.get(configured, configured)
         if configured in DeepSeekConfigService.DEEPSEEK_CHAT_MODELS:
             return configured
         return "deepseek-v4-pro"
@@ -188,6 +190,7 @@ class DeepSeekConfigService:
             return cleaned or settings.OPENAI_MODEL
         if not cleaned:
             return DeepSeekConfigService.default_deepseek_model()
+        cleaned = DeepSeekConfigService.DEEPSEEK_MODEL_ALIASES.get(cleaned, cleaned)
         if cleaned not in DeepSeekConfigService.DEEPSEEK_CHAT_MODELS:
             return DeepSeekConfigService.default_deepseek_model()
         return cleaned

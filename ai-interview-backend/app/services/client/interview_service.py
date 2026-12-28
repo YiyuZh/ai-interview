@@ -697,6 +697,12 @@ class InterviewService(
             "interview_memory_version": (
                 (interview.panel_snapshot or {}).get("interview_memory") or {}
             ).get("version"),
+            "question_text": current_question,
+            "rubric_checklist": evaluation.get("rubric_checklist") or [],
+            "covered_points": evaluation.get("covered_points") or [],
+            "missed_points": evaluation.get("missed_points") or [],
+            "actionable_tip": evaluation.get("actionable_tip") or "",
+            "redo_count": len(current_question_meta.get("redo_history") or []),
             "report_status": None,
         }
 
@@ -921,7 +927,9 @@ class InterviewService(
             (
                 item
                 for item in reversed(messages)
-                if item.role == "candidate" and int(item.question_index or -1) == int(question_index)
+                if item.role == "candidate"
+                and item.question_index is not None
+                and int(item.question_index) == int(question_index)
             ),
             None,
         )
@@ -1011,7 +1019,9 @@ class InterviewService(
             (
                 item
                 for item in reversed(locked_messages)
-                if item.role == "candidate" and int(item.question_index or -1) == int(question_index)
+                if item.role == "candidate"
+                and item.question_index is not None
+                and int(item.question_index) == int(question_index)
             ),
             None,
         )
@@ -1060,6 +1070,239 @@ class InterviewService(
             "claim_confidence_change": evaluation.get("claim_confidence_change") or [],
             "unresolved_gaps": evaluation.get("unresolved_gaps") or [],
             "next_best_followup": evaluation.get("next_best_followup"),
+            "question_text": question,
+            "rubric_checklist": evaluation.get("rubric_checklist") or [],
+            "covered_points": evaluation.get("covered_points") or [],
+            "missed_points": evaluation.get("missed_points") or [],
+            "actionable_tip": evaluation.get("actionable_tip") or "",
+            "redo_count": len(locked_question_meta.get("redo_history") or []),
+            "report_status": (
+                "score_updated_after_reevaluation"
+                if locked_interview.status == "completed"
+                else None
+            ),
+        }
+
+    @classmethod
+    async def redo_answer(
+        cls,
+        db: AsyncSession,
+        user_id: int,
+        interview_id: int,
+        question_index: int,
+        answer: str,
+        ai_config: Optional[Dict] = None,
+    ) -> Dict[str, Any]:
+        new_answer = str(answer or "").strip()
+        if not new_answer:
+            raise ValidationError(message="重练回答内容不能为空")
+
+        result = await db.execute(
+            select(Interview).where(
+                Interview.id == interview_id,
+                Interview.user_id == user_id,
+                Interview.user_deleted_at.is_(None),
+            )
+        )
+        interview = result.scalar_one_or_none()
+        if not interview:
+            raise NotFoundError(message="面试记录不存在")
+
+        questions = cls._serialize_questions(getattr(interview, "questions_data", None) or [])
+        if question_index < 0 or question_index >= len(questions):
+            raise ValidationError(message="题目序号不存在")
+        question_meta = dict(questions[question_index])
+        question = str(question_meta.get("question") or "").strip()
+        if not question:
+            raise ValidationError(message="题目内容异常，不能重练")
+
+        messages_result = await db.execute(
+            select(InterviewMessage)
+            .where(InterviewMessage.interview_id == interview_id)
+            .order_by(InterviewMessage.id)
+        )
+        messages = messages_result.scalars().all()
+        candidate_msg = next(
+            (
+                item
+                for item in reversed(messages)
+                if item.role == "candidate"
+                and item.question_index is not None
+                and int(item.question_index) == int(question_index)
+            ),
+            None,
+        )
+        previous_answer = str(
+            question_meta.get("answer") or (candidate_msg.content if candidate_msg else "") or ""
+        ).strip()
+        if not previous_answer:
+            raise ValidationError(message="该题尚未作答，请先完成首轮作答再进行单题重练")
+
+        previous_score = (
+            float(question_meta["score"])
+            if question_meta.get("score") is not None
+            else (float(candidate_msg.score) if candidate_msg and candidate_msg.score is not None else 0.0)
+        )
+        previous_eval = question_meta.get("evaluation") if isinstance(question_meta.get("evaluation"), dict) else {}
+        previous_covered = list(previous_eval.get("covered_points") or [])
+        previous_missed = list(previous_eval.get("missed_points") or previous_eval.get("unresolved_gaps") or [])
+
+        resume_result = await db.execute(
+            select(Resume).where(Resume.id == interview.resume_id, Resume.user_id == user_id)
+        )
+        resume = resume_result.scalar_one_or_none()
+        if not resume:
+            raise ValidationError(message="关联简历不存在，不能重练")
+        parsed_resume = cls._load_resume_payload(resume)
+        knowledge_base_context = interview.knowledge_base_snapshot or None
+        interview_mode = interview.interview_mode
+        chat_history = [
+            {"role": item.role, "content": item.content}
+            for item in messages
+            if item.id < (candidate_msg.id if candidate_msg else 10**18)
+        ]
+        panel_snapshot = interview.panel_snapshot if isinstance(interview.panel_snapshot, dict) else {}
+        prompt_snapshot = cls._rebuild_interview_memory_from_questions(
+            panel_snapshot,
+            questions,
+            before_index=question_index,
+        )
+        if isinstance(prompt_snapshot.get("interview_memory"), dict):
+            question_meta["interview_memory"] = prompt_snapshot["interview_memory"]
+        await db.rollback()
+
+        evaluation_mode, evaluation = await cls._evaluate_round(
+            interview_mode=interview_mode,
+            question=question,
+            answer=new_answer,
+            resume_context=parsed_resume,
+            chat_history=chat_history,
+            knowledge_base=knowledge_base_context,
+            question_meta=question_meta,
+            panel_snapshot=panel_snapshot,
+            ai_config=ai_config,
+        )
+        evaluation = cls._sanitize_round_evaluation_public_fields(
+            evaluation,
+            fallback_question=question,
+        )
+        evaluation_metadata = evaluation.get("metadata") or {}
+        score = float(evaluation.get("score", 5.0))
+        feedback = (evaluation.get("feedback") or "").strip() or "单题重练已完成评估。"
+        evaluation_quality = cls._round_evaluation_quality(evaluation_mode, evaluation)
+        evaluation_metadata["evaluation_quality"] = evaluation_quality
+        evaluation["metadata"] = evaluation_metadata
+
+        new_covered = list(evaluation.get("covered_points") or [])
+        new_missed = list(evaluation.get("missed_points") or [])
+        prev_covered_set = {item.strip() for item in previous_covered if str(item).strip()}
+        newly_covered = [item for item in new_covered if item.strip() and item.strip() not in prev_covered_set][:5]
+        score_delta = round(score - previous_score, 1)
+
+        answer_memory = cls._build_answer_memory(
+            question_index=question_index,
+            question=question,
+            answer=new_answer,
+            question_meta=question_meta,
+            evaluation=evaluation,
+            evaluation_mode=evaluation_mode,
+            evaluation_quality=evaluation_quality,
+        )
+
+        locked_result = await db.execute(
+            select(Interview).where(
+                Interview.id == interview_id,
+                Interview.user_id == user_id,
+                Interview.user_deleted_at.is_(None),
+            ).with_for_update()
+        )
+        locked_interview = locked_result.scalar_one_or_none()
+        if not locked_interview:
+            raise NotFoundError(message="面试记录不存在")
+        locked_questions = cls._serialize_questions(
+            getattr(locked_interview, "questions_data", None) or []
+        )
+        if question_index < 0 or question_index >= len(locked_questions):
+            raise ValidationError(message="题目序号已变化，请刷新后重试")
+        locked_question_meta = dict(locked_questions[question_index])
+
+        locked_messages_result = await db.execute(
+            select(InterviewMessage)
+            .where(InterviewMessage.interview_id == interview_id)
+            .order_by(InterviewMessage.id)
+        )
+        locked_messages = locked_messages_result.scalars().all()
+        locked_candidate_msg = next(
+            (
+                item
+                for item in reversed(locked_messages)
+                if item.role == "candidate"
+                and item.question_index is not None
+                and int(item.question_index) == int(question_index)
+            ),
+            None,
+        )
+        if locked_candidate_msg:
+            locked_candidate_msg.content = new_answer
+            locked_candidate_msg.score = Decimal(str(score))
+            locked_candidate_msg.feedback = feedback[:500]
+
+        redo_history = list(locked_question_meta.get("redo_history") or [])
+        redo_history.append(
+            {
+                "attempt": len(redo_history) + 1,
+                "previous_score": previous_score,
+                "new_score": score,
+                "score_delta": score_delta,
+                "previous_answer": previous_answer[:2000],
+                "previous_missed_points": previous_missed[:5],
+                "newly_covered_points": newly_covered,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        locked_question_meta["redo_history"] = redo_history[-5:]
+        locked_question_meta["answer"] = new_answer
+        locked_question_meta["score"] = score
+        locked_question_meta["feedback"] = feedback
+        locked_question_meta["evaluation"] = {
+            **evaluation,
+            "evaluation_mode": evaluation_mode,
+            "evaluation_quality": evaluation_quality,
+        }
+        locked_question_meta["answer_memory"] = answer_memory
+        locked_questions[question_index] = cls._sanitize_question_public_fields(locked_question_meta)
+        locked_interview.panel_snapshot = cls._rebuild_interview_memory_from_questions(
+            locked_interview.panel_snapshot if isinstance(locked_interview.panel_snapshot, dict) else {},
+            locked_questions,
+        )
+        locked_interview.questions_data = cls._serialize_questions(locked_questions)
+        if locked_interview.status == "completed":
+            cls._sync_completed_report_scores(locked_interview, locked_questions)
+        await db.commit()
+
+        return {
+            "question_index": question_index,
+            "question_text": question,
+            "answer": new_answer,
+            "previous_score": previous_score,
+            "score": score,
+            "score_delta": score_delta,
+            "feedback": feedback,
+            "rubric_checklist": evaluation.get("rubric_checklist") or [],
+            "covered_points": new_covered,
+            "missed_points": new_missed,
+            "actionable_tip": evaluation.get("actionable_tip") or "",
+            "newly_covered_points": newly_covered,
+            "remaining_missed_points": new_missed,
+            "redo_count": len(locked_question_meta["redo_history"]),
+            "evaluation_mode": evaluation_mode,
+            "evaluation_quality": evaluation_quality,
+            "fallback_reason": evaluation_metadata.get("fallback_reason"),
+            "unresolved_gaps": evaluation.get("unresolved_gaps") or [],
+            "evidence_strength_delta": evaluation.get("evidence_strength_delta") or [],
+            "claim_confidence_change": evaluation.get("claim_confidence_change") or [],
+            "next_best_followup": evaluation.get("next_best_followup"),
+            "overall_score": float(locked_interview.overall_score) if locked_interview.overall_score else None,
             "report_status": (
                 "score_updated_after_reevaluation"
                 if locked_interview.status == "completed"
@@ -1116,9 +1359,30 @@ class InterviewService(
         except Exception as precheck_exc:
             logger.warning("Submit answer stream precheck failed: %s", precheck_exc)
 
+        model_name = (ai_config or {}).get("model") or "deepseek-v4-pro"
+        started_at = asyncio.get_running_loop().time()
+
         yield _event({"type": "stream_version", "version": "answer_stream_v2"})
-        yield _event({"type": "status", "stage": "received", "content": "已收到回答，正在整理本轮记忆。"})
-        yield _event({"type": "status", "stage": "evaluating", "content": "正在结构化评分并生成追问。"})
+        yield _event(
+            {
+                "type": "status",
+                "stage": "received",
+                "stage_index": 1,
+                "model": model_name,
+                "elapsed_seconds": 0,
+                "content": f"已收到回答，正在调用 {model_name} 整理本轮记忆。",
+            }
+        )
+        yield _event(
+            {
+                "type": "status",
+                "stage": "evaluating",
+                "stage_index": 2,
+                "model": model_name,
+                "elapsed_seconds": 0,
+                "content": "正在对照简历证据与原子评分清单逐项核验...",
+            }
+        )
 
         task = asyncio.create_task(
             cls.submit_answer(
@@ -1131,9 +1395,10 @@ class InterviewService(
             )
         )
         try:
-            deadline = asyncio.get_running_loop().time() + ANSWER_STREAM_TOTAL_TIMEOUT_SECONDS
+            deadline = started_at + ANSWER_STREAM_TOTAL_TIMEOUT_SECONDS
             while not task.done():
-                remaining = deadline - asyncio.get_running_loop().time()
+                now = asyncio.get_running_loop().time()
+                remaining = deadline - now
                 if remaining <= 0:
                     task.cancel()
                     try:
@@ -1146,12 +1411,30 @@ class InterviewService(
                     timeout=min(ANSWER_STREAM_HEARTBEAT_SECONDS, remaining),
                 )
                 if not done:
-                    stage = "generating_report" if is_final_round else "evaluating"
-                    content = "正在生成最终报告，若模型较慢会自动保留基础报告。" if is_final_round else "仍在结构化评分，若模型输出异常会先保留回答并给出可重试评分。"
+                    elapsed = max(1, int(asyncio.get_running_loop().time() - started_at))
+                    if is_final_round and elapsed >= 12:
+                        stage = "generating_report"
+                        stage_index = 4
+                        content = f"正在生成整场结构化评估报告（已等待 {elapsed}s）..."
+                    elif elapsed >= 18:
+                        stage = "finalizing_followup"
+                        stage_index = 3
+                        content = f"深度模型仍在精修追问与改进建议（已等待 {elapsed}s），超时会自动保留回答。"
+                    elif elapsed >= 7:
+                        stage = "checking_rubric"
+                        stage_index = 3
+                        content = f"正在拆解命中要点、遗漏缺口与针对性追问（已等待 {elapsed}s）..."
+                    else:
+                        stage = "evaluating"
+                        stage_index = 2
+                        content = f"正在对照简历证据与岗位标尺深度评估（已等待 {elapsed}s）..."
                     yield _event(
                         {
                             "type": "heartbeat",
                             "stage": stage,
+                            "stage_index": stage_index,
+                            "model": model_name,
+                            "elapsed_seconds": elapsed,
                             "content": content,
                             "remaining_seconds": max(0, int(remaining)),
                         }
@@ -1459,6 +1742,38 @@ class InterviewService(
                 )
                 if item.question_index is not None and item.role == "candidate"
                 else None,
+                "question_text": (
+                    (question_by_index.get(int(item.question_index)) or {}).get("question")
+                )
+                if item.question_index is not None and item.role == "candidate"
+                else None,
+                "rubric_checklist": (
+                    ((question_by_index.get(int(item.question_index)) or {}).get("evaluation") or {}).get("rubric_checklist")
+                    or []
+                )
+                if item.question_index is not None and item.role == "candidate"
+                else [],
+                "covered_points": (
+                    ((question_by_index.get(int(item.question_index)) or {}).get("evaluation") or {}).get("covered_points")
+                    or []
+                )
+                if item.question_index is not None and item.role == "candidate"
+                else [],
+                "missed_points": (
+                    ((question_by_index.get(int(item.question_index)) or {}).get("evaluation") or {}).get("missed_points")
+                    or []
+                )
+                if item.question_index is not None and item.role == "candidate"
+                else [],
+                "actionable_tip": (
+                    ((question_by_index.get(int(item.question_index)) or {}).get("evaluation") or {}).get("actionable_tip")
+                    or ""
+                )
+                if item.question_index is not None and item.role == "candidate"
+                else "",
+                "redo_count": len((question_by_index.get(int(item.question_index)) or {}).get("redo_history") or [])
+                if item.question_index is not None and item.role == "candidate"
+                else 0,
                 "created_at": item.created_at.isoformat() if item.created_at else None,
             }
             for item in messages

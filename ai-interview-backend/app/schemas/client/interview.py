@@ -63,6 +63,18 @@ class AnswerSubmit(BaseSchema):
         return text
 
 
+class AnswerRedo(BaseSchema):
+    answer: str = Field(..., min_length=1, max_length=5000)
+
+    @field_validator("answer")
+    @classmethod
+    def redo_answer_must_not_be_blank(cls, value: str) -> str:
+        text = (value or "").strip()
+        if not text:
+            raise ValueError("重练回答内容不能为空")
+        return text
+
+
 class AnswerResponse(BaseSchema):
     score: float
     feedback: str
@@ -85,6 +97,11 @@ class AnswerResponse(BaseSchema):
     fallback_reason: Optional[str] = None
     answer_memory_summary: Optional[str] = None
     interview_memory_version: Optional[str] = None
+    rubric_checklist: Optional[list[Dict[str, Any]]] = None
+    covered_points: Optional[list[str]] = None
+    missed_points: Optional[list[str]] = None
+    actionable_tip: Optional[str] = None
+    redo_count: Optional[int] = None
 
 
 class QuestionScore(BaseSchema):
