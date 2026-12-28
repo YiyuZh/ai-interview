@@ -1,3 +1,4 @@
+import asyncio
 import json
 from decimal import Decimal
 from types import SimpleNamespace
@@ -109,8 +110,7 @@ def test_single_evaluation_derives_atomic_rubric_when_omitted():
 
 
 @pytest.mark.unit
-@pytest.mark.asyncio
-async def test_redo_answer_computes_delta_and_syncs_completed_report(monkeypatch):
+def test_redo_answer_computes_delta_and_syncs_completed_report(monkeypatch):
     interview = SimpleNamespace(
         id=42,
         user_id=7,
@@ -175,13 +175,15 @@ async def test_redo_answer_computes_delta_and_syncs_completed_report(monkeypatch
         AsyncMock(return_value=("single", fake_eval)),
     )
 
-    result = await InterviewService.redo_answer(
-        db=db,
-        user_id=7,
-        interview_id=42,
-        question_index=0,
-        answer="我先用 APM 和 EXPLAIN 定位到订单表全表扫描，补了联合索引并加 Redis 缓存，P95 从 980ms 降到 370ms。",
-        ai_config={"provider": "deepseek", "model": "deepseek-v4-pro", "api_key": "test"},
+    result = asyncio.run(
+        InterviewService.redo_answer(
+            db=db,
+            user_id=7,
+            interview_id=42,
+            question_index=0,
+            answer="我先用 APM 和 EXPLAIN 定位到订单表全表扫描，补了联合索引并加 Redis 缓存，P95 从 980ms 降到 370ms。",
+            ai_config={"provider": "deepseek", "model": "deepseek-v4-pro", "api_key": "test"},
+        )
     )
 
     assert db.committed is True
@@ -200,8 +202,7 @@ async def test_redo_answer_computes_delta_and_syncs_completed_report(monkeypatch
 
 
 @pytest.mark.unit
-@pytest.mark.asyncio
-async def test_redo_answer_rejects_unanswered_question():
+def test_redo_answer_rejects_unanswered_question():
     interview = SimpleNamespace(
         id=43,
         user_id=7,
@@ -211,10 +212,12 @@ async def test_redo_answer_rejects_unanswered_question():
     )
     db = _FakeRedoSession(interview, [], None)
     with pytest.raises(ValidationError):
-        await InterviewService.redo_answer(
-            db=db,
-            user_id=7,
-            interview_id=43,
-            question_index=0,
-            answer="新的回答",
+        asyncio.run(
+            InterviewService.redo_answer(
+                db=db,
+                user_id=7,
+                interview_id=43,
+                question_index=0,
+                answer="新的回答",
+            )
         )
