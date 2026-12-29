@@ -44,10 +44,13 @@ export function isAiConfigError(error) {
 export function getAiConfigErrorHint(error) {
   const diagnostic = String(error?.message || error || '').trim()
   const matched = isAiConfigError(diagnostic)
+  const isPlatformQuota = /平台免费.*额度|已达上限/.test(diagnostic)
   return {
     isAiConfigError: matched,
-    title: '需要先配置 AI API',
-    message: '当前功能需要调用大模型。请点击右上角个人设置，进入“AI 调用设置”，保存 DeepSeek 或 ChatGPT / OpenAI API Key 后再重试。',
+    title: isPlatformQuota ? '平台免费体验额度已达上限' : '需要先配置 AI API',
+    message: isPlatformQuota
+      ? '你可以等待下个周期自动恢复免费体验额度，或前往右上角“个人设置”保存自己的 DeepSeek / ChatGPT API Key 解除限制。'
+      : '当前功能需要调用大模型。请点击右上角个人设置，进入“AI 调用设置”，保存 DeepSeek 或 ChatGPT / OpenAI API Key 后再重试。',
     steps: [
       '点击右上角“个人设置”。',
       '在“AI 调用设置”中选择 DeepSeek 或 ChatGPT / OpenAI。',

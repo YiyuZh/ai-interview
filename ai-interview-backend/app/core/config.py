@@ -119,6 +119,12 @@ class Settings(BaseSettings):
     DEEPSEEK_THINKING: str = "disabled"
     DEEPSEEK_REASONING_EFFORT: str = "high"
 
+    # Platform default DeepSeek fallback & anti-abuse rate limits
+    ENABLE_PLATFORM_DEEPSEEK_FALLBACK: bool = True
+    PLATFORM_AI_HOURLY_LIMIT: int = 20
+    PLATFORM_AI_DAILY_LIMIT: int = 60
+    PLATFORM_AI_GLOBAL_DAILY_LIMIT: int = 400
+
     @field_validator("MAIL_PORT", mode="before")
     @classmethod
     def normalize_mail_port(cls, value):

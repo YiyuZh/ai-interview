@@ -123,11 +123,15 @@ def create_app():
             exc.detail,
             extra={"request": f"{request.method} {request.url}"},
         )
+        headers = None
+        if exc.status_code == 429 and isinstance(exc.data, dict) and exc.data.get("retry_after_seconds"):
+            headers = {"Retry-After": str(int(exc.data["retry_after_seconds"]))}
         return ApiResponse.failed(
             message=exc.detail,
             body_code=exc.code,
             http_code=exc.status_code,
             data=exc.data,
+            headers=headers,
         )
 
     @app.exception_handler(HTTPException)

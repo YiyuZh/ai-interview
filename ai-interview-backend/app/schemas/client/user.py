@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from ..base import BaseSchema
 
@@ -22,6 +22,9 @@ class UserProfile(BaseSchema):
     ai_provider: str = "deepseek"
     deepseek_use_personal_api: bool = False
     deepseek_has_personal_api_key: bool = False
+    platform_deepseek_available: bool = False
+    using_platform_deepseek: bool = False
+    platform_ai_quota: Optional[Dict[str, Any]] = None
     deepseek_base_url: Optional[str] = None
     deepseek_model: Optional[str] = None
     openai_has_personal_api_key: bool = False

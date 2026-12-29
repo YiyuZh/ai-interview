@@ -182,7 +182,11 @@ def _serialize_user_profile(current_user: User) -> dict:
 async def get_current_user_info(
     current_user: User = Depends(get_current_user),
 ):
-    return ApiResponse.success(data=_serialize_user_profile(current_user))
+    from app.services.common.ai_rate_limiter import platform_ai_rate_limiter
+
+    data = _serialize_user_profile(current_user)
+    data["platform_ai_quota"] = await platform_ai_rate_limiter.get_status(current_user.id)
+    return ApiResponse.success(data=data)
 
 
 class ProfileUpdate(BaseModel):
@@ -331,7 +335,11 @@ async def update_profile(
             message=f"切换到 {selected_provider_label} 前，请先保存对应的 API Key",
             body_code=400,
         )
-    if selected_provider == "deepseek" and not current_user.deepseek_api_key_encrypted:
+    if (
+        selected_provider == "deepseek"
+        and not current_user.deepseek_api_key_encrypted
+        and not deepseek_config_service.platform_fallback_available("deepseek")
+    ):
         return ApiResponse.failed(message="切换到 DeepSeek 前，请先保存对应的 API Key", body_code=400)
 
     current_user.deepseek_use_personal_api = (

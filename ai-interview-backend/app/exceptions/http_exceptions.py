@@ -59,3 +59,14 @@ class ForeignKeyViolationError(APIException):
         language: Optional[str] = None
     ):
         super().__init__(code=1006, message=message, status_code=400, data=data, language=language)
+
+
+class RateLimitExceededError(APIException):
+    """平台默认 AI 频率或日额度限制"""
+    def __init__(
+        self,
+        message: str = "平台免费体验额度已达上限，请稍后再试或在个人中心绑定自己的 API Key",
+        data: Any = None,
+        language: Optional[str] = None,
+    ):
+        super().__init__(code=1029, message=message, status_code=429, data=data, language=language)

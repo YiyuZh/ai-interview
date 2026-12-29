@@ -82,14 +82,39 @@
             </p>
           </div>
           <div class="provider-status-list">
-            <span :class="['status-chip', profile.deepseek_has_personal_api_key ? 'status-on' : 'status-off']">
-              DeepSeek {{ profile.deepseek_has_personal_api_key ? '已保存' : '未保存' }}
+            <span
+              :class="[
+                'status-chip',
+                profile.deepseek_has_personal_api_key || profile.platform_deepseek_available
+                  ? 'status-on'
+                  : 'status-off'
+              ]"
+            >
+              DeepSeek
+              {{
+                profile.deepseek_has_personal_api_key
+                  ? '个人 Key 已保存'
+                  : profile.platform_deepseek_available
+                    ? '平台免费额度可用'
+                    : '未保存'
+              }}
             </span>
             <span :class="['status-chip', profile.openai_has_personal_api_key ? 'status-on' : 'status-off']">
               ChatGPT {{ profile.openai_has_personal_api_key ? '已保存' : '未保存' }}
             </span>
           </div>
         </div>
+        <p
+          v-if="profile.platform_deepseek_available && !profile.deepseek_has_personal_api_key && profile.platform_ai_quota"
+          class="field-tip"
+          style="margin-bottom: 12px"
+        >
+          当前使用平台默认体验额度（DeepSeek）：本小时剩余
+          <strong>{{ profile.platform_ai_quota.hourly_remaining }}/{{ profile.platform_ai_quota.hourly_limit }}</strong>
+          次 · 今日剩余
+          <strong>{{ profile.platform_ai_quota.daily_remaining }}/{{ profile.platform_ai_quota.daily_limit }}</strong>
+          次；保存个人 API Key 后不计入平台限额。
+        </p>
 
         <div class="form-row">
           <div class="form-group">

@@ -15,13 +15,14 @@ from openai import (
     RateLimitError,
 )
 from app.core.config import settings
-from app.exceptions.http_exceptions import ValidationError
+from app.exceptions.http_exceptions import RateLimitExceededError, ValidationError
 from app.services.client.llm.payloads import PayloadNormalizerMixin
 from app.services.client.llm.text import TextCompactionMixin
 from app.services.client.llm.blueprint import ResumeEvidenceBlueprintMixin
 from app.services.client.llm.prompt_context import PromptContextMixin
 from app.services.client.llm.resume import ResumeAnalysisMixin
 from app.services.client.llm.interview import InterviewLLMMixin
+from app.services.common.ai_rate_limiter import platform_ai_rate_limiter
 from app.services.common.deepseek_config_service import DeepSeekConfigService
 from app.services.client.llm.constants import (
     PANEL_OUTPUT_VERSION,
@@ -57,6 +58,8 @@ class AIService(
     @classmethod
     async def test_runtime_connection(cls, ai_config: Optional[Dict] = None) -> Dict[str, Any]:
         client, model, source, provider_label, request_kwargs = cls._resolve_runtime(ai_config)
+        if source == "platform_deepseek":
+            await platform_ai_rate_limiter.enforce(user_id=(ai_config or {}).get("user_id"))
         try:
             response = await client.chat.completions.create(
                 model=model,
@@ -175,11 +178,16 @@ class AIService(
         source: str = "user",
         provider_label: str = "AI",
     ) -> ValidationError:
-        if isinstance(exc, ValidationError):
+        if isinstance(exc, (ValidationError, RateLimitExceededError)):
             return exc
+        is_platform = source == "platform_deepseek"
         if isinstance(exc, (OpenAIAuthenticationError, PermissionDeniedError)):
+            if is_platform:
+                return ValidationError(message="平台默认 AI 服务鉴权异常，请在个人中心绑定你自己的 API Key 或联系管理员")
             return ValidationError(message=f"{provider_label} API Token 无效或已失效，请检查后重试")
         if isinstance(exc, RateLimitError):
+            if is_platform:
+                return ValidationError(message="平台默认 AI 服务当前繁忙或额度不足，请稍后重试或在个人中心绑定你自己的 API Key")
             return ValidationError(message=f"{provider_label} API Token 额度不足或请求过于频繁，请检查后重试")
         if isinstance(exc, (APIConnectionError, APITimeoutError)):
             return ValidationError(message=f"连接 {provider_label} 失败，请检查网络或 Base URL 后重试")
@@ -188,11 +196,17 @@ class AIService(
         if isinstance(exc, APIStatusError):
             status_code = getattr(exc, "status_code", None)
             if status_code in {401, 403}:
+                if is_platform:
+                    return ValidationError(message="平台默认 AI 服务鉴权异常，请在个人中心绑定你自己的 API Key 或联系管理员")
                 return ValidationError(message=f"{provider_label} API Token 无效或已失效，请检查后重试")
             if status_code in {402, 429}:
+                if is_platform:
+                    return ValidationError(message="平台默认 AI 服务当前额度不足或请求繁忙，请在个人中心绑定你自己的 API Key 或稍后重试")
                 return ValidationError(message=f"{provider_label} API Token 额度不足或请求过于频繁，请检查后重试")
             if status_code in {502, 503, 504}:
                 return ValidationError(message=f"连接 {provider_label} 失败，请稍后重试")
+        if is_platform:
+            return ValidationError(message="调用平台默认 AI 服务失败，请稍后重试或在个人中心绑定你自己的 API Key")
         return ValidationError(
             message=(
                 f"调用你的 {provider_label} API 失败，请检查 API Token、Base URL 配置，"
@@ -208,6 +222,8 @@ class AIService(
         ai_config: Optional[Dict] = None,
     ) -> str:
         client, model, source, provider_label, request_kwargs = cls._resolve_runtime(ai_config)
+        if source == "platform_deepseek":
+            await platform_ai_rate_limiter.enforce(user_id=(ai_config or {}).get("user_id"))
         try:
             response = await client.chat.completions.create(
                 model=model,
@@ -237,6 +253,8 @@ class AIService(
         max_tokens: int = 2200,
     ) -> tuple[str, str]:
         client, model, source, provider_label, request_kwargs = cls._resolve_runtime(ai_config)
+        if source == "platform_deepseek":
+            await platform_ai_rate_limiter.enforce(user_id=(ai_config or {}).get("user_id"))
         json_kwargs = dict(request_kwargs or {})
         json_kwargs["response_format"] = {"type": "json_object"}
         try:
@@ -298,6 +316,8 @@ class AIService(
         ai_config: Optional[Dict] = None,
     ):
         client, model, source, provider_label, request_kwargs = cls._resolve_runtime(ai_config)
+        if source == "platform_deepseek":
+            await platform_ai_rate_limiter.enforce(user_id=(ai_config or {}).get("user_id"))
         try:
             stream = await client.chat.completions.create(
                 model=model,
@@ -331,17 +351,22 @@ class AIService(
         return payload.strip()
 
     @classmethod
-    def _clean_json_candidate(cls, text: str) -> str:
+    def _clean_json_candidate(cls, text: str, *, replace_smart_quotes: bool = False) -> str:
         cleaned = (text or "").strip()
         replacements = {
-            "﻿": "",
-            "​": "",
-            " ": " ",
-            "“": '"',
-            "”": '"',
-            "‘": "'",
-            "’": "'",
+            "\ufeff": "",
+            "\u200b": "",
+            "\u00a0": " ",
         }
+        if replace_smart_quotes:
+            replacements.update(
+                {
+                    "“": '"',
+                    "”": '"',
+                    "‘": "'",
+                    "’": "'",
+                }
+            )
         for source, target in replacements.items():
             cleaned = cleaned.replace(source, target)
         cleaned = re.sub(r",\s*([}\]])", r"\1", cleaned)
@@ -380,10 +405,18 @@ class AIService(
 
     @classmethod
     def _parse_json_candidate(cls, candidate: str) -> Any:
-        cleaned = cls._clean_json_candidate(candidate)
+        # Preserve Chinese curly quotes inside JSON string values first; only try replacing
+        # smart quotes as a fallback if strict parsing fails.
+        cleaned = cls._clean_json_candidate(candidate, replace_smart_quotes=False)
         try:
             return json.loads(cleaned)
         except json.JSONDecodeError as first_error:
+            smart_cleaned = cls._clean_json_candidate(candidate, replace_smart_quotes=True)
+            if smart_cleaned != cleaned:
+                try:
+                    return json.loads(smart_cleaned)
+                except json.JSONDecodeError:
+                    pass
             python_like = re.sub(r"\btrue\b", "True", cleaned, flags=re.IGNORECASE)
             python_like = re.sub(r"\bfalse\b", "False", python_like, flags=re.IGNORECASE)
             python_like = re.sub(r"\bnull\b", "None", python_like, flags=re.IGNORECASE)

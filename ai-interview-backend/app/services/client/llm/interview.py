@@ -125,6 +125,8 @@ class InterviewLLMMixin:
                     '"metadata":{"mode":"panel","version":"panel_structured_v1",'
                     '"retrieved_slice_ids":[1,2],"fallback_allowed":true}}. '
                     f"Generate exactly {count} selected questions. "
+                    "Strictly follow the provided question_plan order and stage: if index 0 is self-intro or opening, selected_questions[0] must be a natural Chinese self-introduction question tailored to the target role. "
+                    "Keep each internal panel role's arrays concise (1-2 brief items per role) to keep generation fast and crisp. "
                     f"Target role: {target_position}. Difficulty guidance: {difficulty_desc}. "
                     f"Public difficulty profile: {company_archetype or '-'}; strategy: {strategy_summary or difficulty_contract or '-'}; rubric: {rubric_summary or '-'}. "
                     "If routed slices exist, prefer them and reference the used slice ids in moderator.selected_questions[].used_slice_ids.\n"
@@ -191,7 +193,8 @@ class InterviewLLMMixin:
                     '"evidence_strength_delta":[{"evidence":"","delta":"strengthened|unchanged|weakened|insufficient","reason":"","source_ids":[1],"source_summary":[""]}],'
                     '"claim_confidence_change":[{"claim":"","from_level":"weak","to_level":"moderate","change":"increased|unchanged|decreased","reason":""}],'
                     '"next_best_followup":{"question":"","reason":"","target_gap":"","target_evidence":[""],"evidence_source_ids":[1],"evidence_source_summary":[""]}}. '
-                    "Score range is 1-10. Avoid generic praise; anchor rubric_checklist (3-5 concrete atomic criteria), covered_points, missed_points, and actionable_tip to what the candidate actually said or omitted."
+                    "Score range is 1-10. Avoid generic praise; anchor rubric_checklist (3-5 concrete atomic criteria), covered_points, missed_points, and actionable_tip to what the candidate actually said or omitted. "
+                    "Score calibration: empty/buzzword/evasive answers score <= 3.5; vague answers without process or metrics score 4.5-6.2; concrete answers with personal ownership, trade-offs, and quantified metrics score 7.5-9.5. "
                     "When difficulty guidance or rubric is provided, explain the score against that bar without exposing internal field names."
                     f"\n{cls._build_grounding_rules('evaluation', has_routed_evidence=bool(selected_slices))}"
                     f"\n{cls._build_knowledge_base_context(knowledge_base, selected_slices=selected_slices)}"
@@ -279,7 +282,9 @@ class InterviewLLMMixin:
                     '"evidence_strength_delta":[{"evidence":"","delta":"strengthened|unchanged|weakened|insufficient","reason":"","source_ids":[1],"source_summary":[""]}],'
                     '"claim_confidence_change":[{"claim":"","from_level":"weak","to_level":"moderate","change":"increased|unchanged|decreased","reason":""}],'
                     '"next_best_followup":{"question":"","reason":"","target_gap":"","target_evidence":[""],"evidence_source_ids":[1],"evidence_source_summary":[""]}}. '
-                    "The outward feedback must remain one moderator voice, concise, and free of generic praise; provide 3-5 concrete atomic criteria in rubric_checklist plus covered_points, missed_points, and actionable_tip."
+                    "The outward feedback must remain one moderator voice, concise, and free of generic praise; provide 3-5 concrete atomic criteria in rubric_checklist plus covered_points, missed_points, and actionable_tip. "
+                    "Keep each internal panel role's arrays concise (1-2 short items each) so latency stays low while putting full coaching specificity into moderator.feedback, rubric_checklist, and next_best_followup. "
+                    "Score calibration: empty/buzzword/evasive answers score <= 3.5; vague answers without process or metrics score 4.5-6.2; concrete answers with personal ownership, trade-offs, and quantified metrics score 7.5-9.5. "
                     "When difficulty guidance or rubric is provided, explain the score against that bar without exposing internal field names."
                     f"\n{cls._build_grounding_rules('panel_evaluation', has_routed_evidence=bool(selected_slices))}"
                     f"\n{cls._build_panel_context(panel_snapshot)}\n"

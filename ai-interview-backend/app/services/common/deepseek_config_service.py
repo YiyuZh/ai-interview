@@ -196,16 +196,31 @@ class DeepSeekConfigService:
         return cleaned
 
     @staticmethod
+    def platform_fallback_available(provider: Optional[str] = "deepseek") -> bool:
+        normalized = DeepSeekConfigService.normalize_provider(provider)
+        if normalized != "deepseek":
+            return False
+        if not bool(getattr(settings, "ENABLE_PLATFORM_DEEPSEEK_FALLBACK", True)):
+            return False
+        raw_key = (getattr(settings, "DEEPSEEK_API_KEY", "") or "").strip()
+        return bool(raw_key) and not settings._is_placeholder(raw_key)
+
+    @staticmethod
     def summarize_for_profile(user: User) -> Dict:
         selected_provider = DeepSeekConfigService.normalize_provider(
             getattr(user, "ai_provider", None)
         )
         has_deepseek_key = bool(getattr(user, "deepseek_api_key_encrypted", None))
         has_openai_key = bool(getattr(user, "openai_api_key_encrypted", None))
+        platform_available = DeepSeekConfigService.platform_fallback_available("deepseek")
         return {
             "ai_provider": selected_provider,
             "deepseek_use_personal_api": selected_provider == "deepseek" and has_deepseek_key,
             "deepseek_has_personal_api_key": has_deepseek_key,
+            "platform_deepseek_available": platform_available,
+            "using_platform_deepseek": (
+                selected_provider == "deepseek" and not has_deepseek_key and platform_available
+            ),
             "deepseek_base_url": DeepSeekConfigService._profile_base_url(
                 "deepseek",
                 getattr(user, "deepseek_base_url", None),
@@ -230,6 +245,7 @@ class DeepSeekConfigService:
         user: Optional[User],
         require_personal_key: bool = False,
         provider: Optional[str] = None,
+        allow_platform_fallback: bool = True,
     ) -> Optional[Dict]:
         if not user:
             if require_personal_key:
@@ -243,6 +259,25 @@ class DeepSeekConfigService:
         provider_label = DeepSeekConfigService.provider_label(provider)
         encrypted_key = getattr(user, field_names["key"], None)
         if not encrypted_key:
+            if allow_platform_fallback and DeepSeekConfigService.platform_fallback_available(provider):
+                return {
+                    "provider": "deepseek",
+                    "provider_label": "DeepSeek（平台默认体验）",
+                    "source": "platform_deepseek",
+                    "is_platform_default": True,
+                    "user_id": getattr(user, "id", None),
+                    "api_key": settings.DEEPSEEK_API_KEY.strip(),
+                    "base_url": DeepSeekConfigService.normalize_base_url(
+                        "deepseek",
+                        settings.DEEPSEEK_BASE_URL,
+                    ),
+                    "model": DeepSeekConfigService.normalize_model(
+                        "deepseek",
+                        getattr(user, field_names["model"], None),
+                    ),
+                    "thinking": settings.DEEPSEEK_THINKING,
+                    "reasoning_effort": settings.DEEPSEEK_REASONING_EFFORT,
+                }
             if require_personal_key:
                 raise ValidationError(
                     message=f"请先在个人中心保存你的 {provider_label} API Key"
@@ -259,6 +294,8 @@ class DeepSeekConfigService:
             "provider": provider,
             "provider_label": provider_label,
             "source": f"user_{provider}",
+            "is_platform_default": False,
+            "user_id": getattr(user, "id", None),
             "api_key": api_key,
             "base_url": DeepSeekConfigService.normalize_base_url(
                 provider,
